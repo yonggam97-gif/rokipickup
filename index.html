@@ -257,6 +257,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
+const APPV='12.03';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -409,15 +410,25 @@ const Cal={
     const k=this.key(y,m),c=this.data[k];
     if(!force&&c&&Date.now()-c.at<5*60e3)return;
     this.busy=true;if(cur==='home')renderCal();
+    let last='';
     try{
-      const u=new URL(settings.syncUrl);
+      const u=new URL(settings.syncUrl.trim());
       u.searchParams.set('action','cal');u.searchParams.set('from',ymd(new Date(y,m,1)));u.searchParams.set('to',ymd(new Date(y,m+1,1)));
-      const r=await fetch(u.toString());const j=await r.json();
-      if(!j.ok)throw new Error(j.error||'캘린더 오류');
-      if(!j.cal){this.err='old'}
-      else{this.err='';this.data[k]={at:Date.now(),list:j.cal};
-        const ks=Object.keys(this.data).sort();if(ks.length>8)delete this.data[ks[0]];S.set('cal',this.data)}
-    }catch(e){this.err=e.message||'연결 실패'}
+      // 실패하면 2번 더 시도 (구글이 가끔 늦게 깨어남)
+      for(let t=0;t<3;t++){
+        if(t)await new Promise(r=>setTimeout(r,t*2000));
+        let txt='';
+        try{const r=await fetch(u.toString(),{cache:'no-store',redirect:'follow'});txt=await r.text();if(!r.ok){last=`구글 응답 오류 (${r.status})`;continue}}
+        catch(e){last='인터넷 또는 구글 접속 문제 ('+(e.message||e)+')';continue}
+        let j;try{j=JSON.parse(txt)}catch(e){last=/authoriz|권한|승인/i.test(txt)?'구글 권한 허용이 필요해요':'구글 응답을 못 읽었어요';continue}
+        if(!j.ok){last=j.error||'캘린더 오류';break}
+        if(!j.cal){this.err='old';return}
+        this.err='';last='';this.data[k]={at:Date.now(),list:j.cal};
+        const ks=Object.keys(this.data).sort();if(ks.length>8)delete this.data[ks[0]];S.set('cal',this.data);
+        return;
+      }
+      this.err=last||'연결 실패';
+    }catch(e){this.err='설정의 구글 시트 연결 주소가 이상해요 ('+(e.message||e)+')'}
     finally{this.busy=false;if(cur==='home')renderCal()}
   },
   // 그 날(YYYY-MM-DD)에 걸친 일정
@@ -466,7 +477,7 @@ function renderCal(){
   let msg='';
   if(Cal.err==='nosync')msg=`<div class="banner">구글 캘린더를 보려면 설정에서 <b>구글 시트 연결 주소</b>를 넣어주세요.</div>`;
   else if(Cal.err==='old')msg=`<div class="banner">캘린더를 읽으려면 구글 Apps Script를 한 번 업데이트해야 해요. (README 안내 참고)</div>`;
-  else if(Cal.err)msg=`<div class="banner">캘린더 불러오기 실패: ${esc(Cal.err)} <button class="chip" style="margin:4px 0 0" onclick="Cal.load(calY,calM,true)">다시 시도</button></div>`;
+  else if(Cal.err)msg=`<div class="banner">캘린더 불러오기 실패: ${esc(Cal.err)} <span style="opacity:.6">(v${APPV})</span> <button class="chip" style="margin:4px 0 0" onclick="Cal.load(calY,calM,true)">다시 시도</button></div>`;
   if(Cal.busy)msg+=`<div class="muted" style="margin-bottom:6px"><span class="spin dk"></span> 캘린더 불러오는 중...</div>`;
   $('cal-msg').innerHTML=msg;
   let h='';for(let i=0;i<lead;i++)h+='<div></div>';
@@ -709,7 +720,8 @@ function renderSettings(){
   <div class="row"><div style="flex:1"><div class="lbl">운전하는 사람 (픽업에서 빠짐)</div><input class="inp" id="st-me" value="${esc(s.me)}"></div><div style="flex:1"><div class="lbl">공연 몇 분 전 도착</div><input class="inp" id="st-early" type="number" value="${s.early}"></div></div>
   <div class="row"><div style="flex:1"><div class="lbl">한 명 태울 때 여유 (분)</div><input class="inp" id="st-stop" type="number" value="${s.stopMin}"></div><div style="flex:1"><div class="lbl">따로 오기 추천 기준 (분)</div><input class="inp" id="st-detour" type="number" value="${s.detourMin}"></div></div>
   <div class="muted" style="margin-top:6px">따로 오기 기준: 그 사람을 태우러 가면 운전이 이만큼 이상 늘어나면 "따로 오는 게 낫다"고 알려줘요.</div>
-  <div class="row"><div style="flex:1"><div class="lbl">내 차 연비 (km/L)</div><input class="inp" id="st-kmpl" type="number" step="0.1" value="${s.kmpl}"></div><div style="flex:1"><div class="lbl">기름값 (원/L)</div><input class="inp" id="st-fuel" type="number" value="${s.fuel}"></div></div>`;
+  <div class="row"><div style="flex:1"><div class="lbl">내 차 연비 (km/L)</div><input class="inp" id="st-kmpl" type="number" step="0.1" value="${s.kmpl}"></div><div style="flex:1"><div class="lbl">기름값 (원/L)</div><input class="inp" id="st-fuel" type="number" value="${s.fuel}"></div></div>
+  <div class="muted" style="margin-top:18px;text-align:center">앱 버전 ${APPV}</div>`;
 }
 function saveSettings(){
   settings.appKey=$('st-key').value.trim();settings.syncUrl=$('st-sync').value.trim();settings.kmpl=+$('st-kmpl').value||11;settings.fuel=+$('st-fuel').value||1650;settings.stopMin=+$('st-stop').value||5;
