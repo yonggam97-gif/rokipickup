@@ -1,0 +1,7 @@
+# 로키 픽업 — 작업 메모
+
+- **로키아트 영문 표기는 `Loki Art` (L).** `Roki`(R) 아님. 로고·화면 글자 모두 LOKI.
+  (저장소 이름 `rokipickup`은 예전 이름이라 그대로 둠)
+- 사용자는 대표님(운전자). 쉬운 말로, 짧게.
+- 앱은 `index.html` 하나 (GitHub Pages, main 브랜치에서 배포).
+- 구글 캘린더·시트는 Apps Script(`apps-script/Code.gs` 사본)로 읽고 씀. 공개 저장소라 비밀번호(TOKEN)는 절대 커밋하지 않기.
