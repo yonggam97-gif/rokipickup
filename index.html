@@ -257,10 +257,14 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.03';
+const APPV='12.03b';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
+// 구글 연결 주소: 폰에 옛날 배포 주소가 남아 있으면 지금 쓰는 배포 주소로 바꿈 (비밀번호는 기기에 저장된 것 그대로)
+const SYNC_BASE='https://script.google.com/macros/s/AKfycbzGsRCAY6H1n_L8ktw0xZ2OUiXlOO3T2_vzdORZDbbQj-E4n3rbTOMZu56nUh4SQ62a/exec';
+(function(){try{if(!settings.syncUrl)return;const u=new URL(settings.syncUrl.trim()),b=new URL(SYNC_BASE);const tok=u.searchParams.get('token');
+  if(tok&&u.pathname!==b.pathname){b.searchParams.set('token',tok);settings.syncUrl=b.toString();S.set('settings',settings)}}catch(e){}})();
 // 정차 기본값 3분→5분 변경(2026-11): 예전 기본값 3분 그대로인 기기는 5분으로 올림
 if(!settings.stopV){if(settings.stopMin===3)settings.stopMin=5;settings.stopV=1;S.set('settings',settings)}
 let people=S.get('people',[]);
