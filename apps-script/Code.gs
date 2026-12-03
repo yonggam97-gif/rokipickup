@@ -19,11 +19,23 @@ function table_(name) {
 }
 function cal_() { return CalendarApp.getCalendarById(CAL_ID) || CalendarApp.getDefaultCalendar(); }
 
+// 접속 기록 (문제 찾기용) — 시트 "로그" 탭, 최근 300줄만
+function log_(what, ok, detail) {
+  try {
+    const ss = SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8');
+    const sh = ss.getSheetByName('로그') || ss.insertSheet('로그');
+    sh.appendRow([Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy.MM.dd HH:mm:ss'), what, ok ? 'OK' : '실패', String(detail || '').slice(0, 300)]);
+    if (sh.getLastRow() > 320) sh.deleteRows(1, sh.getLastRow() - 300);
+  } catch (err) {}
+}
+
 function doGet(e) {
-  if ((e.parameter.token || '') !== TOKEN) return out_({ ok: false, error: '비밀번호가 맞지 않아요' });
+  const act = e.parameter.action || 'members';
+  if ((e.parameter.token || '') !== TOKEN) { log_(act, false, '비밀번호 틀림'); return out_({ ok: false, error: '비밀번호가 맞지 않아요' }); }
 
   // 캘린더 일정 읽기: ?action=cal&from=2026-12-01&to=2027-01-01
-  if (e.parameter.action === 'cal') {
+  if (act === 'cal') {
+    try {
     const from = new Date(e.parameter.from + 'T00:00:00+09:00');
     const to = new Date(e.parameter.to + 'T00:00:00+09:00');
     const cal = cal_().getEvents(from, to).map(ev => ({
@@ -35,7 +47,12 @@ function doGet(e) {
       location: ev.getLocation() || '',
       desc: ev.getDescription() || ''
     }));
+    log_('cal ' + e.parameter.from, true, cal.length + '건');
     return out_({ ok: true, cal });
+    } catch (err) {
+      log_('cal ' + e.parameter.from, false, err);
+      return out_({ ok: false, error: '캘린더 읽기 오류: ' + err });
+    }
   }
 
   const members = table_('멤버').map((r, i) => ({
@@ -45,6 +62,7 @@ function doGet(e) {
     row: i + 2, id: r[0], date: r[1], arrive: r[2], show: r[3], title: r[4], place: r[5], addr: r[6],
     lat: r[7], lon: r[8], people: r[9], status: r[10], depart: r[11], plan: r[12], order: r[13], fuel: r[14]
   })).filter(x => x.date);
+  log_('members', true, members.length + '명');
   return out_({ ok: true, members, events });
 }
 
