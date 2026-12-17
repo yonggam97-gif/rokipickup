@@ -257,14 +257,18 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.03b';
+const APPV='12.17';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
 // 구글 연결 주소: 폰에 옛날 배포 주소가 남아 있으면 지금 쓰는 배포 주소로 바꿈 (비밀번호는 기기에 저장된 것 그대로)
 const SYNC_BASE='https://script.google.com/macros/s/AKfycbzGsRCAY6H1n_L8ktw0xZ2OUiXlOO3T2_vzdORZDbbQj-E4n3rbTOMZu56nUh4SQ62a/exec';
-(function(){try{if(!settings.syncUrl)return;const u=new URL(settings.syncUrl.trim()),b=new URL(SYNC_BASE);const tok=u.searchParams.get('token');
-  if(tok&&u.pathname!==b.pathname){b.searchParams.set('token',tok);settings.syncUrl=b.toString();S.set('settings',settings)}}catch(e){}})();
+// 기기에 저장된 연결 주소에서 비밀번호(token)만 꺼내고, 주소는 항상 지금 배포 주소(SYNC_BASE)를 씀
+// (설정 칸에 비밀번호만 넣어도 됨)
+function syncTok(){const v=(settings.syncUrl||'').trim();if(!v)return'';
+  if(!/^https?:/i.test(v)&&!/[\/?=&\s]/.test(v))return v;
+  const m=/[?&]token=([^&#\s]+)/.exec(v);if(!m)return'';try{return decodeURIComponent(m[1])}catch(e){return m[1]}}
+function syncURL(){const b=new URL(SYNC_BASE),t=syncTok();if(t)b.searchParams.set('token',t);return b}
 // 정차 기본값 3분→5분 변경(2026-11): 예전 기본값 3분 그대로인 기기는 5분으로 올림
 if(!settings.stopV){if(settings.stopMin===3)settings.stopMin=5;settings.stopV=1;S.set('settings',settings)}
 let people=S.get('people',[]);
@@ -410,13 +414,14 @@ const Cal={
   data:S.get('cal',{}),busy:false,err:'',
   key(y,m){return y+'-'+pad2(m+1)},
   async load(y,m,force){
-    if(!Sync.ok()){this.err='nosync';if(cur==='home')renderCal();return}
+    if(!settings.syncUrl){this.err='nosync';if(cur==='home')renderCal();return}
+    if(!syncTok()){this.err='설정의 연결 주소에 비밀번호가 없어요. 설정에서 비밀번호(또는 예전 주소)를 다시 넣어주세요';if(cur==='home')renderCal();return}
     const k=this.key(y,m),c=this.data[k];
     if(!force&&c&&Date.now()-c.at<5*60e3)return;
     this.busy=true;if(cur==='home')renderCal();
     let last='';
     try{
-      const u=new URL(settings.syncUrl.trim());
+      const u=syncURL();
       u.searchParams.set('action','cal');u.searchParams.set('from',ymd(new Date(y,m,1)));u.searchParams.set('to',ymd(new Date(y,m+1,1)));
       // 실패하면 2번 더 시도 (구글이 가끔 늦게 깨어남)
       for(let t=0;t<3;t++){
@@ -424,7 +429,8 @@ const Cal={
         let txt='';
         try{const r=await fetch(u.toString(),{cache:'no-store',redirect:'follow'});txt=await r.text();if(!r.ok){last=`구글 응답 오류 (${r.status})`;continue}}
         catch(e){last='인터넷 또는 구글 접속 문제 ('+(e.message||e)+')';continue}
-        let j;try{j=JSON.parse(txt)}catch(e){last=/authoriz|권한|승인/i.test(txt)?'구글 권한 허용이 필요해요':'구글 응답을 못 읽었어요';continue}
+        let j;try{j=JSON.parse(txt)}catch(e){const peek=txt.replace(/<(script|style)[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,70);
+          last=(/authoriz|권한|승인/i.test(txt)?'구글 권한 허용이 필요해요':'구글 응답을 못 읽었어요')+` [${r.status} ${(()=>{try{return new URL(r.url).host}catch(_){return'?'}})()} · ${txt.length}자 · ${peek||'빈 응답'}]`;continue}
         if(!j.ok){last=j.error||'캘린더 오류';break}
         if(!j.cal){this.err='old';return}
         this.err='';last='';this.data[k]={at:Date.now(),list:j.cal};
@@ -958,12 +964,12 @@ function delSchedule(){const s=window._sch;if(!confirm('이 픽업 일정을 지
 // ---------- 구글 시트 연결 ----------
 const Sync={
   st:S.get('syncstate',{last:null,msg:'',busy:false}),
-  ok(){return!!settings.syncUrl},
-  url(){return settings.syncUrl},
+  ok(){return!!syncTok()},
+  url(){return syncURL().toString()},
   async get(){const r=await fetch(this.url());const j=await r.json();if(!j.ok)throw new Error(j.error||'시트 오류');return j},
   async post(body){
     if(!this.ok())return{ok:false};
-    const u=new URL(this.url());body.token=u.searchParams.get('token');
+    const u=syncURL();body.token=syncTok();
     const r=await fetch(u.origin+u.pathname,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
     try{return await r.json()}catch(e){return{ok:r.ok}}
   },
