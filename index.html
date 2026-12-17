@@ -512,7 +512,7 @@ function renderCal(){
   const first=new Date(calY,calM,1),days=new Date(calY,calM+1,0).getDate(),lead=first.getDay(),today=ymd(new Date());
   const loaded=!!Cal.data[Cal.key(calY,calM)];
   let msg='';
-  if(Cal.err==='pair'||Cal.err==='badtok')msg=`<div class="banner">이 폰을 구글 캘린더에 연결하는 중이에요.<br>확인 코드 <b style="font-size:20px;letter-spacing:2px">${Pair.code}</b> — 승인되면 자동으로 불러와요.${Cal.pairMsg?'<br><span style="opacity:.7">'+esc(Cal.pairMsg)+'</span>':''} <span style="opacity:.6">(v${APPV})</span><br><button class="chip" style="margin:6px 0 0" onclick="enterTok()">비밀번호 직접 넣기</button></div>`;
+  if(Cal.err==='pair'||Cal.err==='badtok')msg=`<div class="banner">이 폰을 구글 캘린더에 연결하는 중이에요.<br>확인 코드 <b style="font-size:20px;letter-spacing:2px">${Pair.code}</b> — 따로 입력할 필요 없어요. 승인되면 자동으로 불러와요.${Cal.pairMsg?'<br><span style="opacity:.7">'+esc(Cal.pairMsg)+'</span>':''} <span style="opacity:.6">(v${APPV})</span><br><button class="chip" style="margin:6px 0 0" onclick="enterTok()">비밀번호 직접 넣기 (아는 경우만)</button></div>`;
   else if(Cal.err==='old')msg=`<div class="banner">캘린더를 읽으려면 구글 Apps Script를 한 번 업데이트해야 해요. (README 안내 참고)</div>`;
   else if(Cal.err)msg=`<div class="banner">캘린더 불러오기 실패: ${esc(Cal.err)} <span style="opacity:.6">(v${APPV})</span> <button class="chip" style="margin:4px 0 0" onclick="Cal.load(calY,calM,true)">다시 시도</button></div>`;
   if(Cal.busy)msg+=`<div class="muted" style="margin-bottom:6px"><span class="spin dk"></span> 캘린더 불러오는 중...</div>`;
