@@ -270,7 +270,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17j';
+const APPV='12.17k';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -401,7 +401,18 @@ const API={
     return{sec:p.totalTime,m:p.totalDistance,toll:p.totalFare||0};
   },
   transitOk:true,
-  async transit(a,b){
+  // 구글 대중교통 길찾기 (Apps Script 경유): 버스·지하철 노선까지
+  async gtransit(a,b,arr){
+    if(!syncTok())return null;
+    const u=syncURL();u.searchParams.set('action','transit');u.searchParams.set('from',a.lat+','+a.lon);u.searchParams.set('to',b.lat+','+b.lon);if(arr)u.searchParams.set('arrive',arr.toISOString());
+    const j=await gget(u);if(!j.ok||!j.found)return null;
+    const rides=j.steps.filter(x=>!x.walk),walk=Math.round(j.steps.filter(x=>x.walk).reduce((t,x)=>t+x.sec,0)/60);
+    const nm=x=>{const sub=/SUBWAY|METRO|RAIL|TRAIN/.test(x.type);return(sub?'지하철 ':'버스 ')+(sub&&/^\d+$/.test(x.line)?x.line+'호선':x.line)};
+    return{sec:j.sec,fare:j.fare||0,transfers:Math.max(0,rides.length-1),
+      short:rides.length?rides.map(nm).join(' → '):'걸어서',
+      text:(rides.map(x=>`${nm(x)} (${x.from}→${x.to}${x.stops?', '+x.stops+'정거장':''})`).join(' → ')||'걸어서')+(walk?` · 걷기 ${walk}분`:'')};
+  },
+  async transit(a,b,arr){
     const est=()=>{const d=km(a,b);return{sec:Math.round(d*1.25/20*3600+12*60),fare:d>10?1750:1550,est:true,text:'대중교통 예상 (어림값)'}};
     if(settings.kakaoKey){
       try{
@@ -412,6 +423,7 @@ const API={
             return{sec:it.properties.totalTime,fare:it.properties.fare?it.properties.fare.value:0,transfers:it.properties.transfers,text:legs.join(' · ')||'도보'}}}
       }catch(e){}
     }
+    try{const g=await this.gtransit(a,b,arr);if(g)return g}catch(e){}
     if(demo()||!this.transitOk)return est();
     try{
       const r=await fetch(this.base+'/transit/routes',{method:'POST',headers:this.h(),body:JSON.stringify({startX:''+a.lon,startY:''+a.lat,endX:''+b.lon,endY:''+b.lat,count:3,lang:0,format:'json'})});
@@ -809,7 +821,7 @@ async function planAll(sel){
   const base=await API.car(H,D);
   const kpk=base.sec/Math.max(0.5,km(H,D)); // 초/km 보정값
   const est=(a,b)=>km(a,b)<0.05?0:Math.max(90,km(a,b)*kpk*1.05);
-  const tr={};for(const p of sel){tr[p.id]=await API.transit(p.spots[0],D)}
+  const tr={};await Promise.all(sel.map(async p=>{tr[p.id]=await API.transit(p.spots[0],D,new Date(arrive-600e3))}));
   window._trc=tr;
   const homeC=p=>({s:p.spots[0],label:(p.spots[0].label&&p.spots[0].label!=='집')?p.spots[0].label:'집 앞',kind:'home'});
   // 후보 장소: 본인 장소들 + 1.5km 안에 사는 다른 사람 집
@@ -923,7 +935,7 @@ function renderResult(){
   $('r-title').textContent=job.eventTitle||job.dest.name;
   $('r-sub').textContent=`${arrive.getMonth()+1}/${arrive.getDate()}(${W[arrive.getDay()]}) ${hm(arrive)} ${job.dest.name} 도착 · ${demo()?'예시 모드':'그 시간대 교통량'}`;
   let h='';
-  const base=(plans.sel||[]).map(x=>{const T=plans.tr&&plans.tr[x.id],sl=sepLeave(x,arrive);return`${x.name}: ${sl?hm(sl)+' 출발 · 대중교통 '+(T.est?'약 ':'')+dur(T.sec):'대중교통 시간 모름'}`});
+  const base=(plans.sel||[]).map(x=>{const T=plans.tr&&plans.tr[x.id],sl=sepLeave(x,arrive);return`${x.name}: ${sl?hm(sl)+' 출발 · '+(T.short||'대중교통'+(T.est?' 약':''))+' · '+dur(T.sec):'대중교통 시간 모름'}`});
   const an=base.concat(plans.notes||[]);
   if(an.length)h+=`<div class="notes"><b>따로 오면 (대중교통, 10분 여유)</b>${an.map(n=>`<div>· ${esc(n)}</div>`).join('')}<div style="opacity:.75;margin-top:2px">안마다 아래에 픽업과 비교해 놨어요</div></div>`;
   plans.forEach((p,i)=>{h+=planCard(p,i,finalize(p,arrive))});
@@ -960,7 +972,7 @@ function confirmPlan(){
   const s={id,eventKey:job.eventKey||null,title:job.eventTitle||job.dest.name,arrive:f.arrive.toISOString(),depart:f.depart.toISOString(),destName:job.dest.name,dest:job.dest,from:job.from,planName:(curPlan+1)+'안 '+p.name,pick:f.stops.length,
     drive:f.driveS,meters:f.meters,fuel:f.fuel,toll:f.toll,
     stops:f.stops.map(x=>({name:x.p.name,phone:x.p.phone,time:x.time.toISOString(),label:x.c.label,addr:x.spot.addr||'',lat:x.spot.lat,lon:x.spot.lon,memo:x.spot.memo||''})),
-    selfs:p.selfs.map(x=>({name:x.p.name,leave:new Date(f.arrive-x.tr.sec*1000-600e3).toISOString(),sec:x.tr.sec,fare:x.tr.fare,est:!!x.tr.est,text:x.tr.est?'':x.tr.text,link:transitLink(x.p.name+' 집',x.p.spots[0],job.dest.name,job.dest)}))};
+    selfs:p.selfs.map(x=>({name:x.p.name,short:x.tr.short||'',leave:new Date(f.arrive-x.tr.sec*1000-600e3).toISOString(),sec:x.tr.sec,fare:x.tr.fare,est:!!x.tr.est,text:x.tr.est?'':x.tr.text,link:transitLink(x.p.name+' 집',x.p.spots[0],job.dest.name,job.dest)}))};
   schedules=schedules.filter(x=>s.eventKey?x.eventKey!==s.eventKey:(x.arrive!==s.arrive||x.destName!==s.destName));schedules.push(s);S.set('schedules',schedules);
   people=people.filter(x=>!x.temp);S.set('people',people);
   window._sch=s;Sync.pushConfirm(s);go('done');
@@ -995,7 +1007,7 @@ function noticeText(s){
   let t=`[로키아트 픽업 안내]\n${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${s.title||s.destName}\n\n■ 출발 ${hm(d)}\n`;
   if(s.stops.length){t+='\n■ 픽업\n';schStops(s).forEach(x=>{const st=s.from&&km(x,s.from)<0.05;t+=`${hm(new Date(x.time))} ${x.names.join(', ')} - ${st?'출발지에서 같이 출발 ('+(s.from.addr||s.from.name)+')':placeText(x.label,x.addr)}${x.memo?' ('+x.memo+')':''}\n`})}
   t+=`\n■ 현장 도착 ${hm(a)} ${s.destName}${s.dest.addr&&!s.dest.addr.includes(s.destName)?'\n'+s.dest.addr:''}\n`;
-  if(s.selfs.length){t+='\n■ 따로 이동\n';s.selfs.forEach(x=>{t+=`${x.name}: ${hm(new Date(x.leave))}까지 출발 · 대중교통 ${x.est?'약 ':''}${dur(x.sec)}\n`})}
+  if(s.selfs.length){t+='\n■ 따로 이동\n';s.selfs.forEach(x=>{t+=`${x.name}: ${hm(new Date(x.leave))}까지 출발 · ${x.short||'대중교통'} ${x.est?'약 ':''}${dur(x.sec)}\n`})}
   t+=`\n늦거나 변동 있으면 바로 연락 주세요.`;
   return t;
 }
@@ -1025,8 +1037,8 @@ function noticeDraft(){
   const p=plans[curPlan],f=finalize(p),a=f.arrive,tr=plans.tr||{},sel=plans.sel||[];
   let t=`[${job.eventTitle||job.dest.name}] ${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${job.dest.name}\n`;
   t+=`${hm(a)}까지 도착${job.show?` (공연 ${job.show})`:''}\n`;
-  const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:sepLeave(x,a),est:tr[x.id].est})).sort((x,y)=>x.l-y.l);
-  if(sep.length){t+=`\n■ 따로 오면 (대중교통)\n`;sep.forEach(x=>t+=`${x.n} ${hm(x.l)} 출발\n`)}
+  const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:sepLeave(x,a),est:tr[x.id].est,how:tr[x.id].short})).sort((x,y)=>x.l-y.l);
+  if(sep.length){t+=`\n■ 따로 오면 (대중교통)\n`;sep.forEach(x=>t+=`${x.n} ${hm(x.l)} 출발${x.how?' ('+x.how+')':''}\n`)}
   if(f.stops.length){t+=`\n■ 픽업 차 타면\n`;groupStops(f.stops).forEach(g=>{
     const lab=g.c.kind==='start'?'출발지에서 같이 출발 ('+(job.from.addr||job.from.name)+')':placeText(g.c.label,g.spot.addr||g.spot.name);
     t+=`${hm(g.time)} ${g.list.map(x=>x.p.name).join(', ')} - ${lab}\n`})}
