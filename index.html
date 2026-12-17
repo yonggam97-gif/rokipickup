@@ -270,7 +270,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17l';
+const APPV='12.17m';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -792,6 +792,11 @@ function delPerson(){people=people.filter(p=>p.id!==editing.id);S.set('people',p
 function renderSettings(){
   const s=settings;
   $('settings-body').innerHTML=`<div class="lbl" style="margin-top:4px">티맵 앱 키 (SK open API)</div><input class="inp" id="st-key" value="${esc(s.appKey)}" placeholder="비워두면 예시 모드" autocapitalize="off" autocomplete="off">
+  <div class="lbl">티맵 경유지 시험 (금사역 → 전포역 경유 → 양동여중)</div>
+  <div class="card"><div class="muted" style="margin-bottom:8px">A·B·C를 하나씩 눌러보고, 티맵에 <b>경유지 2곳</b>이 들어간 걸 아래에서 골라주세요.</div>
+    <div class="row">${['A','B','C'].map(m=>`<button class="btn sub sm" style="flex:1" onclick="tmapTest('${m}')">${m} 열기</button>`).join('')}</div>
+    <div class="muted" style="margin:10px 0 4px">된 방식 (지금: ${s.tmapMode||'A'})</div>
+    <div>${['A','B','C'].map(m=>`<button class="chip ${(s.tmapMode||'A')===m?'on':''}" onclick="setTmapMode('${m}')">${m}</button>`).join('')}</div></div>
   <div class="lbl">구글 시트 연결 주소 (캘린더도 이걸로 읽어요)</div><input class="inp" id="st-sync" value="${esc(s.syncUrl)}" placeholder="https://script.google.com/..." autocapitalize="off" autocomplete="off">
   <div class="lbl">집 (기본 출발지)</div><div class="card row"><span style="flex:1">${s.home?esc(s.home.name):'<span class="muted">정해주세요</span>'}</span><button class="btn sm" onclick="pickPlace('home',pl=>{settings.home=pl;settings.homeFixed=1;S.set('settings',settings);renderSettings()})">${s.home?'변경':'검색'}</button></div>
   <div class="row"><div style="flex:1"><div class="lbl">운전하는 사람 (픽업에서 빠짐)</div><input class="inp" id="st-me" value="${esc(s.me)}"></div><div style="flex:1"><div class="lbl">공연 몇 분 전 도착</div><input class="inp" id="st-early" type="number" value="${s.early}"></div></div>
@@ -987,13 +992,20 @@ function schStops(s){const g=[];s.stops.forEach(x=>{const l=g[g.length-1];if(l&&
 // 티맵 앱 길안내 주소 (티맵 SDK와 같은 형식)
 //  아이폰: tmap://route?goalname&goalx&goaly&via1name&via1x&via1y&via2... (경유지 2곳까지)
 //  안드로이드 새 버전: 같은 주소의 vialist(JSON)
-function tmapUrl(goal,vias){
-  const e=encodeURIComponent,f=v=>(+v).toFixed(6);
+function tmapUrl(goal,vias,mode){
+  const e=encodeURIComponent,f=v=>(+v).toFixed(6);mode=mode||settings.tmapMode||'A';
+  const vl=()=>e(JSON.stringify(vias.map(v=>({pkey:'',poiId:'',navSeq:'',poiName:v.name,navX:f(v.lon),navY:f(v.lat),centerX:'',centerY:'',address:'',rpFlag:0}))));
+  if(mode==='B'){let u=`tmap://?rGoName=${e(goal.name)}&rGoX=${f(goal.lon)}&rGoY=${f(goal.lat)}`;vias.forEach((v,i)=>{u+=`&rV${i+1}Name=${e(v.name)}&rV${i+1}X=${f(v.lon)}&rV${i+1}Y=${f(v.lat)}`});return u}
+  if(mode==='C'){let u=`tmap://route?referrer=com.skt.Tmap&goalx=${f(goal.lon)}&goaly=${f(goal.lat)}&goalname=${e(goal.name)}`;if(vias.length)u+='&vialist='+vl();return u}
   let u=`tmap://route?goalname=${e(goal.name)}&goalx=${f(goal.lon)}&goaly=${f(goal.lat)}`;
   vias.forEach((v,i)=>{u+=`&via${i+1}name=${e(v.name)}&via${i+1}x=${f(v.lon)}&via${i+1}y=${f(v.lat)}`});
-  if(vias.length)u+='&vialist='+e(JSON.stringify(vias.map(v=>({pkey:'',poiId:'',navSeq:'',poiName:v.name,navX:f(v.lon),navY:f(v.lat),centerX:'',centerY:'',address:'',rpFlag:0}))));
+  if(vias.length)u+='&vialist='+vl();
   return u;
 }
+// 설정의 티맵 경유지 시험: 금사역·전포역 경유 → 양동여중
+const TMAP_TEST={goal:{name:'양동여자중학교',lat:35.1701589,lon:129.0807899},vias:[{name:'경유1 금사역',lat:35.215814,lon:129.115788},{name:'경유2 전포역',lat:35.1518,lon:129.06562}]};
+function tmapTest(m){Diag.send('티맵 시험 '+m+' 누름');location.href=tmapUrl(TMAP_TEST.goal,TMAP_TEST.vias,m)}
+function setTmapMode(m){settings.tmapMode=m;S.set('settings',settings);Diag.send('티맵 방식 선택: '+m);toast(m+' 방식으로 티맵을 열게요');renderSettings()}
 // 경유지 2곳씩 끊어서 구간별 주소 [{vias,goal,url}]
 function tmapSegs(s){
   const pts=schStops(s).filter(x=>!s.from||km(x,s.from)>=0.05).map(x=>({name:x.names.join(',')+' '+x.label,short:x.names.join('·'),lat:x.lat,lon:x.lon}));
