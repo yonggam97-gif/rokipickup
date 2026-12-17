@@ -73,6 +73,26 @@ function doGet(e) {
     return out_({ ok: true, list }, cb);
   }
 
+  // 대중교통 길찾기 (구글): ?action=transit&from=lat,lon&to=lat,lon&arrive=ISO시간
+  if (act === 'transit') {
+    try {
+      const f = String(e.parameter.from || '').split(','), t = String(e.parameter.to || '').split(',');
+      const df = Maps.newDirectionFinder().setLanguage('ko').setRegion('kr').setMode(Maps.DirectionFinder.Mode.TRANSIT)
+        .setOrigin(+f[0], +f[1]).setDestination(+t[0], +t[1]);
+      if (e.parameter.arrive) df.setArrive(new Date(e.parameter.arrive));
+      const r = df.getDirections();
+      const rt = r.routes && r.routes[0], lg = rt && rt.legs && rt.legs[0];
+      if (!lg) { log_('transit', false, r.status); return out_({ ok: true, found: false, status: r.status }, cb); }
+      const steps = (lg.steps || []).map(s => {
+        if (s.travel_mode !== 'TRANSIT') return { walk: true, sec: s.duration.value };
+        const d = s.transit_details, l = d.line || {}, v = (l.vehicle || {});
+        return { type: v.type || '', vehicle: v.name || '', line: l.short_name || l.name || '', from: d.departure_stop && d.departure_stop.name, to: d.arrival_stop && d.arrival_stop.name, stops: d.num_stops, sec: s.duration.value };
+      });
+      log_('transit', true, Math.round(lg.duration.value / 60) + '분');
+      return out_({ ok: true, found: true, sec: lg.duration.value, depart: lg.departure_time && lg.departure_time.value, fare: rt.fare ? rt.fare.value : 0, steps }, cb);
+    } catch (err) { log_('transit', false, err); return out_({ ok: false, error: '대중교통 길찾기 오류: ' + err }, cb); }
+  }
+
   // 승인 기다리는 기기 목록 (관리용)
   if (act === 'devices') {
     const sh = SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8').getSheetByName('기기');
