@@ -257,7 +257,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17d';
+const APPV='12.17e';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -589,6 +589,8 @@ function placeQuery(e){
 }
 
 // ---------- 행사 선택 → 정보 확인 ----------
+// 공연 1시간 전 / 30분 전 도착 고르기 (마지막 고른 걸 다음에도 기본으로)
+function setEarly(m){if(!job.showAt)return;const a=new Date(new Date(job.showAt).getTime()-m*60000);job.early=m;job.date=ymd(a);job.time=hm(a);settings.early=m;S.set('settings',settings);saveJob();renderEvent()}
 async function openEvent(e){
   closeOv('ov-day');
   if(!settings.home){toast('설정에서 집(출발지)을 먼저 정해주세요');go('settings');return}
@@ -596,7 +598,7 @@ async function openEvent(e){
   let arr;if(e.allDay){arr=new Date(st);arr.setHours(10,0,0,0)}else arr=new Date(st.getTime()-(+settings.early||0)*60000);
   const riders=[],skipped=[];
   parseNames(e).forEach(x=>{if(isMe(x.m)){skipped.push(x.m.name);return}if(x.m)riders.push({name:x.m.name,tok:x.tok,mid:x.m.id,spot:x.m.spots[0]||null});else riders.push({name:x.tok,tok:x.tok,mid:null,spot:null})});
-  job=Object.assign(newJob(),{eventKey:e.id,eventTitle:e.title,show:e.allDay?'':hm(st),allDay:e.allDay,date:ymd(arr),time:hm(arr),from:settings.home,desc:e.desc||'',riders,skipped,placeQ:placeQuery(e)||e.title,dest:null,placeBusy:true});
+  job=Object.assign(newJob(),{eventKey:e.id,eventTitle:e.title,show:e.allDay?'':hm(st),showAt:e.allDay?null:st.toISOString(),early:+settings.early||0,allDay:e.allDay,date:ymd(arr),time:hm(arr),from:settings.home,desc:e.desc||'',riders,skipped,placeQ:placeQuery(e)||e.title,dest:null,placeBusy:true});
   saveJob();go('event');
   let d=null;
   try{const r=await API.poi(job.placeQ);if(r&&r[0])d=r[0]}catch(err){}
@@ -608,7 +610,8 @@ function renderEvent(){
   const a=new Date(job.date+'T00:00:00');
   let h=`<div class="evhead"><div style="color:var(--r);font-weight:700">${a.getMonth()+1}월 ${a.getDate()}일 (${W[a.getDay()]})${job.show?' · 공연 '+job.show:''}</div>
   <div class="t">${esc(job.eventTitle)}</div>
-  <div class="kv"><div class="k">현장 도착</div><div class="v row"><input class="tm-in" type="time" value="${job.time}" onchange="job.time=this.value;saveJob()"><span class="muted">${job.show?'공연 '+settings.early+'분 전':'눌러서 바꾸기'}</span></div></div>
+  <div class="kv"><div class="k">현장 도착</div><div class="v row"><input class="tm-in" type="time" value="${job.time}" onchange="job.time=this.value;saveJob()">${job.show?'':'<span class="muted">눌러서 바꾸기</span>'}</div></div>
+  ${job.showAt?`<div class="kv"><div class="k">언제 도착</div><div class="v">${[60,30].map(m=>`<button class="chip ${job.early===m?'on':''}" onclick="setEarly(${m})">공연 ${m===60?'1시간':m+'분'} 전</button>`).join('')}</div></div>`:''}
   <div class="kv"><div class="k">장소</div><div class="v">${job.placeBusy?'<span class="muted"><span class="spin dk"></span> 장소 찾는 중...</span>':job.dest?`<b>${esc(job.dest.name)}</b><div class="muted">${esc(job.dest.addr||'')}</div>`:'<span style="color:var(--r);font-weight:700">장소를 못 찾았어요</span>'}</div><button class="btn sub sm" style="background:#fff" onclick="pickPlace('dest',pl=>{job.dest=pl;saveJob();renderEvent()},job.placeQ)">${job.dest?'바꾸기':'검색'}</button></div></div>`;
   const ok=job.riders.filter(r=>r.spot).length;
   h+=`<div class="h">픽업할 사람 · ${ok}명</div>`;
