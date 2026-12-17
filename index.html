@@ -257,7 +257,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17b';
+const APPV='12.17c';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -789,10 +789,12 @@ async function planAll(sel){
   window._trc=tr;
   const homeC=p=>({s:p.spots[0],label:(p.spots[0].label&&p.spots[0].label!=='집')?p.spots[0].label:'집 앞',kind:'home'});
   // 후보 장소: 본인 장소들 + 1.5km 안에 사는 다른 사람 집
-  const cands={};sel.forEach(p=>{cands[p.id]=p.spots.map((s,i)=>i?{s,label:s.label||s.name,kind:'spot'}:homeC(p));sel.forEach(q=>{if(q!==p&&km(p.spots[0],q.spots[0])<1.5)cands[p.id].push({s:q.spots[0],label:q.name+' 집 앞',kind:'other',with:q.name})})});
+  const cands={};sel.forEach(p=>{cands[p.id]=p.spots.map((s,i)=>i?{s,label:s.label||s.name,kind:'spot'}:homeC(p));sel.forEach(q=>{if(q!==p&&km(p.spots[0],q.spots[0])<1.5)cands[p.id].push({s:q.spots[0],label:q.name+' 집 앞',kind:'other',with:q.name})});
+    // 출발지가 가까우면 출발지로 와서 같이 출발 (반대 방향으로 태우러 갔다 오는 것보다 나을 때)
+    if(km(p.spots[0],H)>=0.08&&km(p.spots[0],H)<=2.5)cands[p.id].push({s:H,label:'출발지에서 같이 출발',kind:'start'})});
   // 들르는 순서 정하기 (어림 시간 기준). 같은 곳 연속이면 정차 1번
   function route(list,spotOf){
-    const cost=o=>{let t=0,prev=H,first=true;for(const x of o){const s=spotOf(x).s;const d=est(prev,s);t+=d+(d===0&&!first?0:stopS);prev=s;first=false}return t+est(prev,D)};
+    const cost=o=>{let t=0,prev=H;for(const x of o){const s=spotOf(x).s;const d=est(prev,s);t+=d+(d===0?0:stopS);prev=s}return t+est(prev,D)};
     if(!list.length)return{t:est(H,D),o:[]};
     if(list.length<=7){let best=null;for(const o of perms(list)){const t=cost(o);if(!best||t<best.t)best={t,o}}return best}
     const left=list.slice(),o=[];let prev=H;while(left.length){left.sort((a,b)=>km(prev,spotOf(a).s)-km(prev,spotOf(b).s));const x=left.shift();o.push(x);prev=spotOf(x).s}return{t:cost(o),o};
@@ -829,11 +831,13 @@ async function planAll(sel){
       if(ex>=detS&&T<=80*60&&T<=ex+45*60&&(!worst||ex>worst.ex))worst={p,ex}}
     if(!worst)break;
     optR=optR.filter(x=>x!==worst.p);optSelf.push(worst.p);optM=bestAssign(optR);
+    notes.push(`1안: ${worst.p.name}님은 태우러 가면 운전이 ${mins(worst.ex)}분 늘어서(기준 ${settings.detourMin||20}분) 따로 오게 했어요`);
   }
   const optO=route(optR,p=>optM.get(p)).o;
   const sameAsPrem=!optSelf.length&&optR.every(p=>optM.get(p).kind==='home');
   const P=[];
-  P.push(await build('optimal','최적 픽업',sameAsPrem?'집 앞 픽업이 제일 빨라요':(optSelf.length?'멀리 사는 사람은 따로, 나머지는 가까운 곳에서 만남':'역·다른 사람 집에서 만나서 탐'),optO,p=>optM.get(p),optSelf));
+  const atStart=optR.filter(p=>optM.get(p).kind==='start').map(p=>p.name);
+  P.push(await build('optimal','최적 픽업',sameAsPrem?'집 앞 픽업이 제일 빨라요':[atStart.length?atStart.join('·')+' 출발지로 와서 같이 출발':'',optSelf.length?optSelf.map(p=>p.name).join('·')+' 따로':'',optR.some(p=>/^(other|spot)$/.test(optM.get(p).kind))?'일부 역·다른 집에서 만남':''].filter(Boolean).join(', ')||'가까운 곳에서 만나서 탐',optO,p=>optM.get(p),optSelf));
   P.push(await build('premium','전원 집 앞','한 명씩 집 앞에서 태움',premR.o,homeC,[]));
   // 3안: 모여서 출발 — 몇 곳에 모이고 거기서 태움
   const G=await gatherPlan(sel,route);
@@ -844,7 +848,7 @@ async function planAll(sel){
   }else if(sel.length>=2)notes.push('모여서 출발(3안): 사는 곳이 흩어져 있거나 가까워서 따로 모일 필요가 없어요');
   // 시간대 교통량 반영 (경유지 포함 예측)
   for(const p of P){
-    const vias=[];p.pts.slice(1,-1).forEach(v=>{if(!vias.length||km(vias[vias.length-1],v)>=0.05)vias.push(v)});
+    const vias=[];p.pts.slice(1,-1).forEach(v=>{if(km(H,v)>=0.05&&(!vias.length||km(vias[vias.length-1],v)>=0.05))vias.push(v)});
     try{const pr=await API.arriveBy(H,D,vias,arrive);if(pr){const normal=p.legs.reduce((a,l)=>a+l.sec,0);p.tf=normal?Math.min(2,Math.max(0.7,pr.sec/normal)):1;p.toll=pr.toll}else p.tf=1}catch(e){p.tf=1}
   }
   // 차에 오래 타는 사람
@@ -880,7 +884,7 @@ async function gatherPlan(list,route){
 function finalize(p,arrive){
   arrive=arrive||arriveDate();const stopS=settings.stopMin*60,tf=p.tf||1;
   const n=p.seq.length;
-  const stopAt=i=>i>0&&p.legs[i].sec===0?0:stopS; // 같은 장소 연속 탑승은 정차 1번만
+  const stopAt=i=>p.legs[i].sec===0?0:stopS; // 같은 장소 연속 탑승·출발지 탑승은 정차 시간 없음
   let total=0;p.legs.forEach(l=>total+=l.sec*tf);for(let i=0;i<n;i++)total+=stopAt(i);
   const depart=new Date(arrive.getTime()-total*1000);
   let t=depart.getTime();const times=[];
@@ -944,7 +948,7 @@ function openSchedule(id){window._sch=schedules.find(s=>s.id===id);go('done')}
 function schStops(s){const g=[];s.stops.forEach(x=>{const l=g[g.length-1];if(l&&km(l,x)<0.05){l.names.push(x.name)}else g.push({names:[x.name],label:x.label,lat:x.lat,lon:x.lon,time:x.time,addr:x.addr,memo:x.memo})});return g}
 // 티맵 앱: 경유지까지 한 번에 (경유지 최대 5곳)
 function tmapRoute(s){
-  const g=schStops(s).slice(0,5),e=encodeURIComponent;
+  const g=schStops(s).filter(x=>!s.from||km(x,s.from)>=0.05).slice(0,5),e=encodeURIComponent;
   const f=v=>(+v).toFixed(6);
   let u=`tmap://route?rGoName=${e(s.destName)}&rGoX=${f(s.dest.lon)}&rGoY=${f(s.dest.lat)}`;
   g.forEach((x,i)=>{u+=`&rV${i+1}Name=${e(x.names.join(',')+' '+x.label)}&rV${i+1}X=${f(x.lon)}&rV${i+1}Y=${f(x.lat)}`});
