@@ -65,6 +65,13 @@ function doGet(e) {
   if (act === 'pair') return out_(pair_(e.parameter.dev, e.parameter.info), cb);
   if ((e.parameter.token || '') !== TOKEN) { log_(act, false, '비밀번호 틀림'); return out_({ ok: false, error: '비밀번호가 맞지 않아요' }, cb); }
 
+  // 승인 기다리는 기기 목록 (관리용)
+  if (act === 'devices') {
+    const sh = SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8').getSheetByName('기기');
+    const v = sh ? sh.getDataRange().getDisplayValues().slice(1) : [];
+    return out_({ ok: true, devices: v.filter(r => r[2]).map(r => ({ time: r[0], code: r[1], info: r[3], ok: r[4] })) }, cb);
+  }
+
   // 캘린더 일정 읽기: ?action=cal&from=2026-12-01&to=2027-01-01
   if (act === 'cal') {
     try {
