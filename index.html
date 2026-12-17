@@ -267,7 +267,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17f';
+const APPV='12.17g';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -842,8 +842,6 @@ async function planAll(sel){
   const premR=route(sel,homeC);
   // 한 사람 때문에 늘어나는 운전 시간
   const extraOf=(list,spotOf,p)=>route(list,spotOf).t-route(list.filter(x=>x!==p),spotOf).t;
-  sel.forEach(p=>{if(sel.length<2)return;const ex=extraOf(sel,homeC,p),T=tr[p.id];
-    if(ex>=detS)notes.push(`${p.name}: 집 앞까지 태우러 가면 운전 +${mins(ex)}분. 대중교통${T.est?' 약':''} ${dur(T.sec)}이라 따로 오는 게 나아요`)});
   // 1안: 최적 — 역·다른 사람 집에서 만나고, 너무 돌아가는 사람은 따로
   let optR=sel.slice();const optSelf=[];let optM=bestAssign(optR);
   while(optR.length){
@@ -852,7 +850,6 @@ async function planAll(sel){
       if(ex>=detS&&T<=80*60&&T<=ex+45*60&&(!worst||ex>worst.ex))worst={p,ex}}
     if(!worst)break;
     optR=optR.filter(x=>x!==worst.p);optSelf.push(worst.p);optM=bestAssign(optR);
-    notes.push(`1안: ${worst.p.name}님은 태우러 가면 운전이 ${mins(worst.ex)}분 늘어서(기준 ${settings.detourMin||20}분) 따로 오게 했어요`);
   }
   const optO=route(optR,p=>optM.get(p)).o;
   const sameAsPrem=!optSelf.length&&optR.every(p=>optM.get(p).kind==='home');
@@ -866,15 +863,12 @@ async function planAll(sel){
     const order=[];G.order.forEach(c=>sel.forEach(p=>{if(G.m.get(p)===c)order.push(p)}));
     const meets=G.order.map(c=>sel.filter(p=>G.m.get(p)===c)).filter(g=>g.length>1);
     P.push(await build('gather','모여서 출발',meets.map(g=>g.map(p=>p.name).join('·')+' → '+G.m.get(g[0]).label).join(', ')+'에 모임',order,p=>G.m.get(p),[]));
-  }else if(sel.length>=2)notes.push('모여서 출발(3안): 사는 곳이 흩어져 있거나 가까워서 따로 모일 필요가 없어요');
+  }
   // 시간대 교통량 반영 (경유지 포함 예측)
   for(const p of P){
     const vias=[];p.pts.slice(1,-1).forEach(v=>{if(km(H,v)>=0.05&&(!vias.length||km(vias[vias.length-1],v)>=0.05))vias.push(v)});
     try{const pr=await API.arriveBy(H,D,vias,arrive);if(pr){const normal=p.legs.reduce((a,l)=>a+l.sec,0);p.tf=normal?Math.min(2,Math.max(0.7,pr.sec/normal)):1;p.toll=pr.toll}else p.tf=1}catch(e){p.tf=1}
   }
-  // 차에 오래 타는 사람
-  const longs=finalize(P[1],arrive).stops.filter(s=>s.ride>=70*60);
-  if(longs.length)notes.push(`전원 집 앞(2안)이면 차에 오래 타요: ${longs.map(s=>s.p.name+' '+dur(s.ride)).join(', ')}`);
   P.notes=notes;P.tr=tr;P.sel=sel;
   return P;
 }
@@ -926,7 +920,8 @@ function renderResult(){
   $('r-title').textContent=job.eventTitle||job.dest.name;
   $('r-sub').textContent=`${arrive.getMonth()+1}/${arrive.getDate()}(${W[arrive.getDay()]}) ${hm(arrive)} ${job.dest.name} 도착 · ${demo()?'예시 모드':'그 시간대 교통량'}`;
   let h='';
-  if(plans.notes&&plans.notes.length)h+=`<div class="notes"><b>참고</b>${plans.notes.map(n=>`<div>· ${esc(n)}</div>`).join('')}</div>`;
+  const an=artistNotes(plans[curPlan],finalize(plans[curPlan],arrive)).concat(plans.notes||[]);
+  if(an.length)h+=`<div class="notes"><b>참고 · ${curPlan+1}안 기준 (멤버 입장)</b>${an.map(n=>`<div>· ${esc(n)}</div>`).join('')}</div>`;
   plans.forEach((p,i)=>{h+=planCard(p,i,finalize(p,arrive))});
   h+=`<div class="muted" style="text-align:center;padding:4px 0 8px">한 명 태울 때마다 ${settings.stopMin}분 여유 포함 · 카드를 누르면 주소가 보여요</div>`;
   $('r-body').innerHTML=h;
@@ -985,13 +980,29 @@ function noticeText(s){
   t+=`\n늦거나 변동 있으면 바로 연락 주세요.`;
   return t;
 }
+// 대중교통으로 따로 갈 때 집에서 나올 시간 (10분 여유, 5분 단위 내림)
+function sepLeave(p,arrive){const T=plans&&plans.tr&&plans.tr[p.id];if(!T)return null;return new Date(Math.floor((arrive-T.sec*1000-600e3)/300000)*300000)}
+// 멤버 입장: 픽업 차 탈 때 vs 따로 갈 때 집에서 나오는 시간 비교
+function artistNotes(p,f){
+  const out=[];
+  f.stops.forEach(st=>{const x=st.p,sl=sepLeave(x,f.arrive);if(!sl)return;
+    const mv=moveEst(x.spots[0],st.spot),pl=new Date(st.time-mv.min*60000);
+    const where=mv.min>0?`${hm(pl)}에 나와서 ${st.c.kind==='start'?'출발지':st.c.label}로`:`${hm(pl)} 집 앞`;
+    const d=Math.round((sl-pl)/60000);
+    if(d>=5)out.push(`${x.name}: 따로 가면 ${d}분 더 늦게 출발할 수 있어요! (픽업 ${where} / 따로 ${hm(sl)} 출발)`);
+    else if(d<=-5)out.push(`${x.name}: 픽업 차 타면 ${-d}분 더 늦게 출발할 수 있어요 (픽업 ${where} / 따로 ${hm(sl)} 출발)`);
+    else out.push(`${x.name}: 따로 가도 비슷해요 (픽업 ${where} / 따로 ${hm(sl)} 출발)`)});
+  const longs=f.stops.filter(s=>s.ride>=70*60);
+  if(longs.length)out.push(`차에 오래 타요: ${longs.map(s=>s.p.name+' '+dur(s.ride)).join(', ')}`);
+  p.selfs.forEach(s=>{const sl=sepLeave(s.p,f.arrive);if(sl)out.push(`${s.p.name}: 이 안에선 따로 와요 · ${hm(sl)} 출발 (대중교통 ${s.tr.est?'약 ':''}${dur(s.tr.sec)})`)});
+  return out;
+}
 // ---------- 카톡 공지 (확정 전에 보내는 안내) ----------
 function noticeDraft(){
   const p=plans[curPlan],f=finalize(p),a=f.arrive,tr=plans.tr||{},sel=plans.sel||[];
-  const floor5=d=>new Date(Math.floor(d.getTime()/300000)*300000);
   let t=`[${job.eventTitle||job.dest.name}] ${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${job.dest.name}\n`;
   t+=`${hm(a)}까지 도착${job.show?` (공연 ${job.show})`:''}\n`;
-  const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:floor5(new Date(a-tr[x.id].sec*1000-600e3)),est:tr[x.id].est})).sort((x,y)=>x.l-y.l);
+  const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:sepLeave(x,a),est:tr[x.id].est})).sort((x,y)=>x.l-y.l);
   if(sep.length){t+=`\n■ 따로 오면 (대중교통)\n`;sep.forEach(x=>t+=`${x.n} ${hm(x.l)} 출발\n`)}
   if(f.stops.length){t+=`\n■ 픽업 차 타면\n`;groupStops(f.stops).forEach(g=>{
     let lab=g.c.label;if(g.list.length===1&&lab===g.list[0].p.name+' 집 앞')lab='집 앞';if(g.c.kind==='start')lab=(job.from.name&&job.from.name!=='집'?job.from.name:'출발지')+'에서 같이 출발';
