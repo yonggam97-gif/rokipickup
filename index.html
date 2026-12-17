@@ -270,7 +270,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17k';
+const APPV='12.17l';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -573,7 +573,7 @@ function openDay(ds){
   window._day=shows;
   let h=shows.map((e,i)=>{const names=parseNames(e).map(x=>x.tok);return`<button class="list-item" style="width:100%;text-align:left;border:none;border-bottom:1px solid #F0F2F4;background:none;padding:14px 0" onclick="openEvent(window._day[${i}])">
     <div style="width:54px;flex-shrink:0;font-weight:900;font-size:16px">${e.allDay?'종일':hm(new Date(e.start))}</div>
-    <div style="flex:1;min-width:0"><b style="font-size:16px">${esc(e.title)}</b>${placeQuery(e)?`<div class="muted">${esc(placeQuery(e))}</div>`:''}${names.length?`<div class="muted">참여: ${esc(names.join(' '))}</div>`:''}</div><span style="color:var(--b);font-weight:700">선택 ›</span></button>`}).join('');
+    <div style="flex:1;min-width:0"><b style="font-size:16px">${esc(e.title)}</b>${hasPk(e)?' <span style="background:var(--b);color:#fff;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;vertical-align:2px">픽업✓</span>':''}${placeQuery(e)?`<div class="muted">${esc(placeQuery(e))}</div>`:''}${names.length?`<div class="muted">참여: ${esc(names.join(' '))}</div>`:''}</div><span style="color:var(--b);font-weight:700">선택 ›</span></button>`}).join('');
   pks.forEach(e=>{const s=schedules.find(x=>ymd(new Date(x.arrive))===ds);h+=`<div class="list-item"><span class="pk" style="background:var(--b);color:#fff;border-radius:6px;padding:2px 6px;font-size:12px;font-weight:700">픽업✓</span><div style="flex:1;min-width:0;font-size:14px">${esc(e.title)}</div>${s?`<button class="btn sub sm" onclick="closeOv('ov-day');openSchedule('${s.id}')">보기</button>`:''}</div>`});
   h+=`<button class="btn sub" style="margin-top:14px;font-size:15px" onclick="closeOv('ov-day');startNew('${ds}')">목록에 없어요 · 직접 정하기</button>`;
   $('day-list').innerHTML=h;openOv('ov-day');
@@ -588,11 +588,15 @@ function matchMember(tok){
 }
 const isMe=p=>p&&settings.me&&p.name===settings.me;
 const NOT_NAME=new Set('픽업 스텝 확정 예정 공연 행사 키삐 삐에로 마술 버스킹 부스 풍선 저글링 교육 방과후 인형탈 진콘 시작 스타트 페이 세팅 셋팅 외 등 명 팀 및 전원 미정 대기'.split(' '));
+// 일정 메모에 앱이 붙인 픽업 안내 (이름 찾기 등에서는 빼고 봄)
+const PK_START='━━ 픽업 안내 (픽업앱) ━━',PK_END='━━ 픽업 안내 끝 ━━';
+const hasPk=e=>String(e.desc||'').includes(PK_START);
+function stripPk(d){return String(d||'').replace(/(\n|<br\s*\/?>)*━━ 픽업 안내 \(픽업앱\) ━━[\s\S]*?━━ 픽업 안내 끝 ━━/g,'')}
 function splitNames(s){return String(s).replace(/\(.*?\)/g,' ').split(/[\s,·\/、+&]+/).map(x=>x.replace(/[^가-힣A-Za-z]/g,'')).filter(x=>x&&x.length<=4&&!NOT_NAME.has(x))}
 // 일정에서 이름 찾기: "참여인원 : 광형 관 태리" 줄 → 없으면 제목 괄호·본문에서 멤버 이름만
 function parseNames(e){
   const out=[],add=(tok,strict)=>{const m=matchMember(tok);if(strict&&!m)return;if(out.some(o=>o.tok===tok||(m&&o.m===m)))return;out.push({tok,m})};
-  const desc=e.desc||'';
+  const desc=stripPk(e.desc);
   let found=false;
   desc.split(/\n/).forEach(l=>{const m=l.match(/(참여|참석|투입|출연|픽업)\s*(인원|자|진|명단)?\s*[:：]\s*(.+)/);if(m){found=true;splitNames(m[3]).forEach(t=>add(t,false))}});
   // 제목 괄호: 멤버 이름이 하나라도 있으면 그 괄호 안 이름은 다 (모르는 이름 포함)
@@ -605,7 +609,7 @@ function parseNames(e){
 }
 function placeQuery(e){
   if(e.location)return e.location.trim();
-  const lines=(e.desc||'').split(/\n/).map(l=>l.trim()).filter(Boolean);
+  const lines=stripPk(e.desc).split(/\n/).map(l=>l.trim()).filter(Boolean);
   for(const l of lines){const m=l.match(/^(위치|장소|주소)\s*[:：]\s*(.+)/);if(m)return m[2].trim()}
   for(const l of lines){const m=l.match(/(부산|울산|경남|경상남도|김해|양산|창원|서울|대구|경기)\s?\S*[시구군]\s.+?(로|길|동)\s*\d+(-\d+)?/);if(m)return m[0]}
   for(const l of lines){const m=l.match(/[가-힣0-9]+(초등학교|중학교|고등학교|학교|공원|센터|광장|해수욕장|시장|회관|체육관|병원|유치원|어린이집)/);if(m)return m[0]}
@@ -623,7 +627,7 @@ async function openEvent(e){
   let arr;if(e.allDay){arr=new Date(st);arr.setHours(10,0,0,0)}else arr=new Date(st.getTime()-(+settings.early||0)*60000);
   const riders=[],skipped=[];
   parseNames(e).forEach(x=>{if(isMe(x.m)){skipped.push(x.m.name);return}if(x.m)riders.push({name:x.m.name,tok:x.tok,mid:x.m.id,spot:x.m.spots[0]||null});else riders.push({name:x.tok,tok:x.tok,mid:null,spot:null})});
-  job=Object.assign(newJob(),{eventKey:e.id,eventTitle:e.title,show:e.allDay?'':hm(st),showAt:e.allDay?null:st.toISOString(),early:+settings.early||0,allDay:e.allDay,date:ymd(arr),time:hm(arr),from:settings.home,desc:e.desc||'',riders,skipped,placeQ:placeQuery(e)||e.title,dest:null,placeBusy:true});
+  job=Object.assign(newJob(),{eventKey:e.id,eventTitle:e.title,show:e.allDay?'':hm(st),showAt:e.allDay?null:st.toISOString(),early:+settings.early||0,allDay:e.allDay,date:ymd(arr),time:hm(arr),from:settings.home,desc:stripPk(e.desc),riders,skipped,placeQ:placeQuery(e)||e.title,dest:null,placeBusy:true});
   saveJob();go('event');
   let d=null;
   try{const r=await API.poi(job.placeQ);if(r&&r[0])d=r[0]}catch(err){}
@@ -1152,7 +1156,7 @@ const Sync={
       if(s.eventKey)await this.post({action:'calPickup',key:s.eventKey,title:s.title,depart:hm(new Date(s.depart)),departIso:s.depart,arriveIso:s.arrive,desc:noticeText(s)});
       await this.post({action:'addEvent',date:`${a.getFullYear()}.${pad2(a.getMonth()+1)}.${pad2(a.getDate())} (${W[a.getDay()]})`,arrive:hm(a),title:s.title,place:s.destName,addr:s.dest.addr||'',lat:s.dest.lat,lon:s.dest.lon,people:s.stops.map(x=>x.name).concat(s.selfs.map(x=>x.name)).join(', '),status:'확정',depart:hm(new Date(s.depart)),plan:s.planName,order,fuel:Math.round(s.fuel)});
       if(s.eventKey){const k=Cal.key(a.getFullYear(),a.getMonth());if(Cal.data[k])Cal.data[k].at=0}
-      toast(s.eventKey?'캘린더·시트에 저장했어요':'시트에 저장했어요');
+      toast(s.eventKey?'캘린더 메모·시트에 저장했어요':'시트에 저장했어요');
     }catch(e){toast('저장 실패: '+e.message,3500)}
   }
 };
