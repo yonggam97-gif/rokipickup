@@ -270,7 +270,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17h';
+const APPV='12.17i';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -968,15 +968,25 @@ function confirmPlan(){
 function openSchedule(id){window._sch=schedules.find(s=>s.id===id);go('done')}
 // 들를 곳 (같은 곳은 한 번)
 function schStops(s){const g=[];s.stops.forEach(x=>{const l=g[g.length-1];if(l&&km(l,x)<0.05){l.names.push(x.name)}else g.push({names:[x.name],label:x.label,lat:x.lat,lon:x.lon,time:x.time,addr:x.addr,memo:x.memo})});return g}
-// 티맵 앱: 경유지까지 한 번에 (경유지 최대 5곳)
-function tmapRoute(s){
-  const g=schStops(s).filter(x=>!s.from||km(x,s.from)>=0.05).slice(0,5),e=encodeURIComponent;
-  const f=v=>(+v).toFixed(6);
-  let u=`tmap://route?rGoName=${e(s.destName)}&rGoX=${f(s.dest.lon)}&rGoY=${f(s.dest.lat)}`;
-  g.forEach((x,i)=>{u+=`&rV${i+1}Name=${e(x.names.join(',')+' '+x.label)}&rV${i+1}X=${f(x.lon)}&rV${i+1}Y=${f(x.lat)}`});
+// 티맵 앱 길안내 주소 (티맵 SDK와 같은 형식)
+//  아이폰: tmap://route?goalname&goalx&goaly&via1name&via1x&via1y&via2... (경유지 2곳까지)
+//  안드로이드 새 버전: 같은 주소의 vialist(JSON)
+function tmapUrl(goal,vias){
+  const e=encodeURIComponent,f=v=>(+v).toFixed(6);
+  let u=`tmap://route?goalname=${e(goal.name)}&goalx=${f(goal.lon)}&goaly=${f(goal.lat)}`;
+  vias.forEach((v,i)=>{u+=`&via${i+1}name=${e(v.name)}&via${i+1}x=${f(v.lon)}&via${i+1}y=${f(v.lat)}`});
+  if(vias.length)u+='&vialist='+e(JSON.stringify(vias.map(v=>({pkey:'',poiId:'',navSeq:'',poiName:v.name,navX:f(v.lon),navY:f(v.lat),centerX:'',centerY:'',address:'',rpFlag:0}))));
   return u;
 }
-function tmapLink(name,lat,lon){return`tmap://route?goalname=${encodeURIComponent(name)}&goalx=${lon}&goaly=${lat}`}
+// 경유지 2곳씩 끊어서 구간별 주소 [{vias,goal,url}]
+function tmapSegs(s){
+  const pts=schStops(s).filter(x=>!s.from||km(x,s.from)>=0.05).map(x=>({name:x.names.join(',')+' '+x.label,short:x.names.join('·'),lat:x.lat,lon:x.lon}));
+  pts.push({name:s.destName,short:s.destName,lat:s.dest.lat,lon:s.dest.lon});
+  const out=[];let i=0;
+  while(i<pts.length){const seg=pts.slice(i,i+3);const goal=seg.pop();out.push({vias:seg,goal,url:tmapUrl(goal,seg)});i+=seg.length+1}
+  return out;
+}
+function tmapLink(name,lat,lon){return tmapUrl({name,lat,lon},[])}
 function noticeText(s){
   const a=new Date(s.arrive),d=new Date(s.depart);
   let t=`[로키아트 픽업 안내]\n${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${s.title||s.destName}\n\n■ 출발 ${hm(d)}\n`;
@@ -1052,8 +1062,8 @@ function renderDone(){
   let h=`<div style="color:var(--b);font-weight:700;font-size:14px">픽업 확정 · ${esc(s.planName)}</div>
   <div class="row" style="align-items:baseline"><span style="font-size:40px;font-weight:900;letter-spacing:-1px">${hm(d)}</span><span class="muted" style="font-size:16px">집 출발</span></div>
   <div class="muted">${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${hm(a)} ${esc(s.destName)} 도착 · 운전 ${dur(s.drive)} · ${(s.meters/1000).toFixed(1)}km · 기름값 약 ${won(s.fuel)}</div>
-  <a class="btn" style="margin-top:14px;font-size:18px" href="${tmapRoute(s)}">티맵으로 경로 찾기${G.length?' (경유 '+Math.min(5,G.length)+'곳)':''}</a>
-  ${G.length>5?'<div class="banner" style="margin-top:8px">티맵 경유지는 5곳까지라 나머지는 아래에서 순서대로 눌러주세요.</div>':''}`;
+  ${(()=>{const sg=tmapSegs(s);if(sg.length===1)return`<a class="btn" style="margin-top:14px;font-size:18px" href="${sg[0].url}">티맵으로 경로 찾기${sg[0].vias.length?' (경유 '+sg[0].vias.length+'곳)':''}</a>`;
+    return`<div class="banner" style="margin-top:12px">티맵은 경유지를 2곳까지 받아요. 구간을 나눴으니 1구간 끝나면 2구간을 눌러주세요.</div>`+sg.map((g,i)=>`<a class="btn${i?' sub':''}" style="margin-top:8px;font-size:16px" href="${g.url}">티맵 ${i+1}구간: ${g.vias.length?esc(g.vias.map(v=>v.short).join('·'))+' 경유 → ':''}${esc(g.goal.short)}</a>`).join('')})()}`;
   h+=`<div class="h">픽업 순서</div>`;
   G.forEach((x,i)=>{h+=`<a class="list-item" style="text-decoration:none;color:inherit" href="${tmapLink(x.names.join(',')+' '+x.label,x.lat,x.lon)}"><span class="av" style="width:34px;height:34px">${i+1}</span><div style="flex:1;min-width:0"><b>${hm(new Date(x.time))} ${esc(x.names.join(', '))}</b><div class="muted">${esc(x.label)} · ${esc(x.addr||'')}</div></div><span style="color:var(--b);font-weight:700;font-size:13px">여기만 안내</span></a>`});
   h+=`<a class="list-item" style="text-decoration:none;color:inherit" href="${tmapLink(s.destName,s.dest.lat,s.dest.lon)}"><span class="av" style="width:34px;height:34px;background:var(--b);color:#fff">도</span><div style="flex:1;min-width:0"><b>${hm(a)} ${esc(s.destName)} 도착</b></div><span style="color:var(--b);font-weight:700;font-size:13px">여기만 안내</span></a>`;
