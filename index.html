@@ -270,7 +270,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17i';
+const APPV='12.17j';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -987,12 +987,15 @@ function tmapSegs(s){
   return out;
 }
 function tmapLink(name,lat,lon){return tmapUrl({name,lat,lon},[])}
+// 공지용 장소 글: 주소 (역·출발지 같은 이름은 앞에 붙임)
+function placeText(label,addr){addr=String(addr||'').trim();label=String(label||'').trim();
+  if(/^집( 앞)?$/.test(label)||!label)return addr||label;if(!addr||addr.includes(label))return addr||label;return label+' ('+addr+')'}
 function noticeText(s){
   const a=new Date(s.arrive),d=new Date(s.depart);
   let t=`[로키아트 픽업 안내]\n${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${s.title||s.destName}\n\n■ 출발 ${hm(d)}\n`;
-  if(s.stops.length){t+='\n■ 픽업\n';schStops(s).forEach((x,i)=>{t+=`${hm(new Date(x.time))} ${x.names.join(', ')} - ${x.label}${x.memo?' ('+x.memo+')':''}\n   https://map.kakao.com/link/map/${encodeURIComponent(x.label)},${x.lat},${x.lon}\n`})}
-  t+=`\n■ 현장 도착 ${hm(a)} ${s.destName}\nhttps://map.kakao.com/link/map/${encodeURIComponent(s.destName)},${s.dest.lat},${s.dest.lon}\n`;
-  if(s.selfs.length){t+='\n■ 따로 이동\n';s.selfs.forEach(x=>{t+=`- ${x.name}: ${hm(new Date(x.leave))}까지 출발, 대중교통 ${x.est?'약 ':''}${dur(x.sec)}${x.fare?' ('+won(x.fare)+')':''}\n${x.text?'   '+x.text+'\n':''}   길 보기: ${x.link}\n`})}
+  if(s.stops.length){t+='\n■ 픽업\n';schStops(s).forEach(x=>{const st=s.from&&km(x,s.from)<0.05;t+=`${hm(new Date(x.time))} ${x.names.join(', ')} - ${st?'출발지에서 같이 출발 ('+(s.from.addr||s.from.name)+')':placeText(x.label,x.addr)}${x.memo?' ('+x.memo+')':''}\n`})}
+  t+=`\n■ 현장 도착 ${hm(a)} ${s.destName}${s.dest.addr&&!s.dest.addr.includes(s.destName)?'\n'+s.dest.addr:''}\n`;
+  if(s.selfs.length){t+='\n■ 따로 이동\n';s.selfs.forEach(x=>{t+=`${x.name}: ${hm(new Date(x.leave))}까지 출발 · 대중교통 ${x.est?'약 ':''}${dur(x.sec)}\n`})}
   t+=`\n늦거나 변동 있으면 바로 연락 주세요.`;
   return t;
 }
@@ -1025,8 +1028,8 @@ function noticeDraft(){
   const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:sepLeave(x,a),est:tr[x.id].est})).sort((x,y)=>x.l-y.l);
   if(sep.length){t+=`\n■ 따로 오면 (대중교통)\n`;sep.forEach(x=>t+=`${x.n} ${hm(x.l)} 출발\n`)}
   if(f.stops.length){t+=`\n■ 픽업 차 타면\n`;groupStops(f.stops).forEach(g=>{
-    let lab=g.c.label;if(g.list.length===1&&lab===g.list[0].p.name+' 집 앞')lab='집 앞';if(g.c.kind==='start')lab=(job.from.name&&job.from.name!=='집'?job.from.name:'출발지')+'에서 같이 출발';
-    t+=`${g.list.map(x=>x.p.name).join(', ')} ${hm(g.time)} ${lab}\n`})}
+    const lab=g.c.kind==='start'?'출발지에서 같이 출발 ('+(job.from.addr||job.from.name)+')':placeText(g.c.label,g.spot.addr||g.spot.name);
+    t+=`${hm(g.time)} ${g.list.map(x=>x.p.name).join(', ')} - ${lab}\n`})}
   if(p.selfs.length)t+=`(이번엔 따로: ${p.selfs.map(x=>x.p.name).join(', ')})\n`;
   t+=`\n예상 시간이에요~ 조금 여유 있게 나와 주세요!`;
   return t;
