@@ -9,8 +9,36 @@
 const TOKEN = '여기에_기존_비밀번호';
 const CAL_ID = 'genj8db0kfi222ms699q1jutg4@group.calendar.google.com';
 
-function out_(o) {
+function out_(o, cb) {
+  // callback 이 있으면 JSONP 로 (폰 브라우저가 일반 요청을 막을 때 대비)
+  if (cb && /^[A-Za-z0-9_$.]{1,60}$/.test(cb))
+    return ContentService.createTextOutput(cb + '(' + JSON.stringify(o) + ')').setMimeType(ContentService.MimeType.JAVASCRIPT);
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// 기기 연결: 비밀번호가 없는 폰이 요청하면 시트 "기기" 탭에 줄이 생김.
+// 그 줄의 E칸(허용)에 O 를 적으면 그 폰에 비밀번호를 넘겨줌.
+function pair_(dev, info) {
+  if (!/^[A-Za-z0-9]{20,64}$/.test(dev || '')) return { ok: false, error: '기기 코드 오류' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const ss = SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8');
+    let sh = ss.getSheetByName('기기');
+    if (!sh) { sh = ss.insertSheet('기기'); sh.appendRow(['요청 시간', '확인 코드', '기기 ID', '정보', '허용(O)']); }
+    const v = sh.getDataRange().getDisplayValues();
+    const code = dev.slice(0, 4).toUpperCase();
+    for (let i = 1; i < v.length; i++) {
+      if (v[i][2] === dev) {
+        if (/^(o|ㅇ|허용|ok|y)$/i.test(String(v[i][4]).trim())) { log_('기기 연결', true, code); return { ok: true, token: TOKEN }; }
+        return { ok: true, wait: true, code };
+      }
+    }
+    if (v.length > 80) return { ok: false, error: '연결 요청이 너무 많아요' };
+    sh.appendRow([Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy.MM.dd HH:mm:ss'), code, dev, String(info || '').slice(0, 300), '']);
+    log_('기기 연결 요청', true, code + ' ' + String(info || '').slice(0, 200));
+    return { ok: true, wait: true, code };
+  } finally { lock.releaseLock(); }
 }
 function sheet_(name) { return SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8').getSheetByName(name); }
 function table_(name) {
@@ -31,7 +59,11 @@ function log_(what, ok, detail) {
 
 function doGet(e) {
   const act = e.parameter.action || 'members';
-  if ((e.parameter.token || '') !== TOKEN) { log_(act, false, '비밀번호 틀림'); return out_({ ok: false, error: '비밀번호가 맞지 않아요' }); }
+  const cb = e.parameter.callback;
+  // 앱이 문제를 스스로 알려주는 기록 (비밀번호 없이 기록만 함)
+  if (act === 'diag') { log_('앱 진단', false, e.parameter.info); return out_({ ok: true }, cb); }
+  if (act === 'pair') return out_(pair_(e.parameter.dev, e.parameter.info), cb);
+  if ((e.parameter.token || '') !== TOKEN) { log_(act, false, '비밀번호 틀림'); return out_({ ok: false, error: '비밀번호가 맞지 않아요' }, cb); }
 
   // 캘린더 일정 읽기: ?action=cal&from=2026-12-01&to=2027-01-01
   if (act === 'cal') {
@@ -48,10 +80,10 @@ function doGet(e) {
       desc: ev.getDescription() || ''
     }));
     log_('cal ' + e.parameter.from, true, cal.length + '건');
-    return out_({ ok: true, cal });
+    return out_({ ok: true, cal }, cb);
     } catch (err) {
       log_('cal ' + e.parameter.from, false, err);
-      return out_({ ok: false, error: '캘린더 읽기 오류: ' + err });
+      return out_({ ok: false, error: '캘린더 읽기 오류: ' + err }, cb);
     }
   }
 
@@ -63,7 +95,7 @@ function doGet(e) {
     lat: r[7], lon: r[8], people: r[9], status: r[10], depart: r[11], plan: r[12], order: r[13], fuel: r[14]
   })).filter(x => x.date);
   log_('members', true, members.length + '명');
-  return out_({ ok: true, members, events });
+  return out_({ ok: true, members, events }, cb);
 }
 
 function doPost(e) {
