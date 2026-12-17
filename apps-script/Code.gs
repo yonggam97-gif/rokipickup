@@ -65,6 +65,14 @@ function doGet(e) {
   if (act === 'pair') return out_(pair_(e.parameter.dev, e.parameter.info), cb);
   if ((e.parameter.token || '') !== TOKEN) { log_(act, false, '비밀번호 틀림'); return out_({ ok: false, error: '비밀번호가 맞지 않아요' }, cb); }
 
+  // 주소 → 좌표 (구글 지도): ?action=geo&q=부산 동래구 명안로77번길 19
+  if (act === 'geo') {
+    const r = Maps.newGeocoder().setRegion('kr').setLanguage('ko').geocode(e.parameter.q || '');
+    const list = (r.results || []).slice(0, 5).map(x => ({ addr: x.formatted_address, lat: x.geometry.location.lat, lon: x.geometry.location.lng, type: x.geometry.location_type }));
+    log_('geo', list.length > 0, (e.parameter.q || '').slice(0, 60) + ' → ' + list.length + '곳');
+    return out_({ ok: true, list }, cb);
+  }
+
   // 승인 기다리는 기기 목록 (관리용)
   if (act === 'devices') {
     const sh = SpreadsheetApp.openById('1awqWV0FP_g_Kyrs9mH8uPyw_BaAUoVgchb8N4CjpxE8').getSheetByName('기기');
