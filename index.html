@@ -16,7 +16,7 @@
 :root{--b:#1A5CFF;--b2:#E8EFFF;--t:#111418;--g:#6B7280;--l:#F2F4F6;--line:#E5E8EB;--o:#B54708;--ob:#FFF4E5;--ok:#0F7B3F;--r:#E5322D;--r2:#FFECEB}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#EEF1F4;color:var(--t);font-family:'Noto Sans KR',-apple-system,sans-serif;font-size:15px}
-button,input,select{font-family:inherit;font-size:inherit;color:inherit}
+button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
 button{cursor:pointer}
 #app{position:fixed;inset:0;max-width:520px;margin:0 auto;overflow:hidden;background:#EEF1F4}
 #map{position:absolute;inset:0;z-index:0}
@@ -179,6 +179,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
         <button class="btn sub" style="flex:1" onclick="go(resultBack())">정보 수정</button>
         <button class="btn" style="flex:2" id="r-ok" onclick="confirmPlan()">이 안으로 확정</button>
       </div>
+      <div style="padding:8px 16px 0"><button class="btn sub" style="width:100%;font-size:15px" onclick="openNotice()">카톡 공지 만들기 (따로 오면 / 픽업 시 시간)</button></div>
     </div>
   </section>
 
@@ -237,6 +238,15 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
     <div class="scroll pad" id="day-list"></div>
   </div></div>
 
+  <!-- 카톡 공지 -->
+  <div class="overlay" id="ov-notice" onclick="if(event.target===this)closeOv('ov-notice')"><div class="sheet safe-b">
+    <div class="row pad" style="padding-top:16px"><b style="flex:1;font-size:20px">카톡 공지</b><button class="btn sub sm" onclick="closeOv('ov-notice')">닫기</button></div>
+    <div class="muted" style="padding:0 20px 6px">고칠 곳은 바로 고쳐서 보내세요</div>
+    <div class="scroll pad" style="padding-top:0"><textarea id="nt-text" class="inp" style="width:100%;min-height:300px;font-size:15px;line-height:1.55;resize:vertical"></textarea>
+      <div id="nt-img"></div></div>
+    <div class="row" style="padding:10px 16px 0"><button class="btn sub" style="flex:1" onclick="noticeImage()">이미지로 보내기</button><button class="btn" style="flex:1" onclick="noticeCopy()">글 복사하기</button></div>
+  </div></div>
+
   <!-- 사람 수정 -->
   <div class="overlay" id="ov-rider"><div class="sheet safe-b">
     <div class="row pad" style="padding-top:16px"><b style="flex:1;font-size:20px" id="rd-title">사람 수정</b><button class="btn sub sm" onclick="closeOv('ov-rider')">닫기</button></div>
@@ -257,7 +267,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17e';
+const APPV='12.17f';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -865,7 +875,7 @@ async function planAll(sel){
   // 차에 오래 타는 사람
   const longs=finalize(P[1],arrive).stops.filter(s=>s.ride>=70*60);
   if(longs.length)notes.push(`전원 집 앞(2안)이면 차에 오래 타요: ${longs.map(s=>s.p.name+' '+dur(s.ride)).join(', ')}`);
-  P.notes=notes;
+  P.notes=notes;P.tr=tr;P.sel=sel;
   return P;
 }
 // 모일 곳 고르기: 사람들 집·역 + 집 근처 지하철역 중 1~3곳
@@ -974,6 +984,42 @@ function noticeText(s){
   if(s.selfs.length){t+='\n■ 따로 이동\n';s.selfs.forEach(x=>{t+=`- ${x.name}: ${hm(new Date(x.leave))}까지 출발, 대중교통 ${x.est?'약 ':''}${dur(x.sec)}${x.fare?' ('+won(x.fare)+')':''}\n${x.text?'   '+x.text+'\n':''}   길 보기: ${x.link}\n`})}
   t+=`\n늦거나 변동 있으면 바로 연락 주세요.`;
   return t;
+}
+// ---------- 카톡 공지 (확정 전에 보내는 안내) ----------
+function noticeDraft(){
+  const p=plans[curPlan],f=finalize(p),a=f.arrive,tr=plans.tr||{},sel=plans.sel||[];
+  const floor5=d=>new Date(Math.floor(d.getTime()/300000)*300000);
+  let t=`[${job.eventTitle||job.dest.name}] ${a.getMonth()+1}/${a.getDate()}(${W[a.getDay()]}) ${job.dest.name}\n`;
+  t+=`${hm(a)}까지 도착${job.show?` (공연 ${job.show})`:''}\n`;
+  const sep=sel.filter(x=>tr[x.id]).map(x=>({n:x.name,l:floor5(new Date(a-tr[x.id].sec*1000-600e3)),est:tr[x.id].est})).sort((x,y)=>x.l-y.l);
+  if(sep.length){t+=`\n■ 따로 오면 (대중교통)\n`;sep.forEach(x=>t+=`${x.n} ${hm(x.l)} 출발\n`)}
+  if(f.stops.length){t+=`\n■ 픽업 차 타면\n`;groupStops(f.stops).forEach(g=>{
+    let lab=g.c.label;if(g.list.length===1&&lab===g.list[0].p.name+' 집 앞')lab='집 앞';if(g.c.kind==='start')lab=(job.from.name&&job.from.name!=='집'?job.from.name:'출발지')+'에서 같이 출발';
+    t+=`${g.list.map(x=>x.p.name).join(', ')} ${hm(g.time)} ${lab}\n`})}
+  if(p.selfs.length)t+=`(이번엔 따로: ${p.selfs.map(x=>x.p.name).join(', ')})\n`;
+  t+=`\n예상 시간이에요~ 조금 여유 있게 나와 주세요!`;
+  return t;
+}
+function openNotice(){if(!plans)return;$('nt-text').value=noticeDraft();$('nt-img').innerHTML='';openOv('ov-notice')}
+async function noticeCopy(){const t=$('nt-text').value;try{await navigator.clipboard.writeText(t);toast('복사했어요. 카톡에 붙여넣으세요')}catch(e){$('nt-text').select();try{document.execCommand('copy');toast('복사했어요. 카톡에 붙여넣으세요')}catch(_){toast('글을 길게 눌러 복사해 주세요')}}}
+function noticeCanvas(text){
+  const W0=1080,P=72,fs=44,lh=Math.round(fs*1.55),font=getComputedStyle(document.body).fontFamily;
+  const c=document.createElement('canvas'),x=c.getContext('2d');
+  const lines=[];x.font=`500 ${fs}px ${font}`;
+  text.split('\n').forEach((ln,i)=>{const bold=i===0||ln.startsWith('■');x.font=`${bold?800:500} ${i===0?fs+6:fs}px ${font}`;
+    let cur='';for(const ch of ln){if(x.measureText(cur+ch).width>W0-P*2){lines.push({t:cur,bold,i});cur=ch}else cur+=ch}lines.push({t:cur,bold,i})});
+  c.width=W0;c.height=P*2+lines.length*lh+60;
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#1B64F2';x.fillRect(0,0,c.width,18);
+  x.textBaseline='top';let y=P;
+  lines.forEach(l=>{x.font=`${l.bold?800:500} ${l.i===0?fs+6:fs}px ${font}`;x.fillStyle=l.t.startsWith('■')?'#1B64F2':'#191F28';x.fillText(l.t,P,y);y+=lh});
+  x.font=`500 30px ${font}`;x.fillStyle='#8B95A1';x.fillText('LOKI ART 픽업',P,c.height-P+10);
+  return c;
+}
+async function noticeImage(){
+  const c=noticeCanvas($('nt-text').value);
+  const blob=await new Promise(r=>c.toBlob(r,'image/png'));const file=new File([blob],'pickup.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+  const u=URL.createObjectURL(blob);$('nt-img').innerHTML=`<div class="muted" style="margin:10px 0 6px">이미지를 길게 눌러 저장하거나 공유하세요</div><img src="${u}" style="width:100%;border-radius:12px;border:1px solid var(--line)">`;
 }
 async function share(text){
   if(navigator.share){try{await navigator.share({text});return}catch(e){if(e.name==='AbortError')return}}
