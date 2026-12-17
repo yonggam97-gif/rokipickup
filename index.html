@@ -257,7 +257,7 @@ a.btn{display:flex;align-items:center;justify-content:center;text-decoration:non
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 'use strict';
-const APPV='12.17c';
+const APPV='12.17d';
 // ---------- 저장소 ----------
 const S={get(k,d){try{const v=localStorage.getItem('rp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('rp_'+k,JSON.stringify(v))}catch(e){}}};
 let settings=Object.assign({appKey:'',kakaoKey:'',syncUrl:'',home:null,kmpl:11,fuel:1650,stopMin:5,sepMin:40,vehicle:'',me:'정성록',early:30,detourMin:20},S.get('settings',{}));
@@ -329,8 +329,15 @@ const API={
   base:'https://apis.openapi.sk.com',
   h(){return{appKey:settings.appKey,'Content-Type':'application/json',Accept:'application/json'}},
   parsePoi(p){return{name:p.name,addr:[p.upperAddrName,p.middleAddrName,p.lowerAddrName,p.detailAddrName].filter(Boolean).join(' ')+(p.firstNo?' '+p.firstNo+(p.secondNo&&p.secondNo!=='0'?'-'+p.secondNo:''):''),lat:+(p.frontLat||p.noorLat),lon:+(p.frontLon||p.noorLon),tel:p.telNo||''}},
+  // 구글 지도로 주소·장소 찾기 (Apps Script 경유, 티맵 키 없어도 됨)
+  async gpoi(q){
+    if(!q||!syncTok())return[];
+    const u=syncURL();u.searchParams.set('action','geo');u.searchParams.set('q',/부산|경남|경상|울산|김해|양산|창원|서울|대구/.test(q)?q:'부산 '+q);
+    const j=await gget(u);if(!j.ok)throw new Error(j.error||'검색 실패');
+    return(j.list||[]).map(x=>{const a=String(x.addr||'').replace(/^대한민국\s*/,'');return{name:/\d/.test(q)&&a?a:q,addr:a,lat:+x.lat,lon:+x.lon}}).filter(x=>x.lat&&x.lon);
+  },
   async poi(q){
-    if(demo()){const c=settings.home||{lat:35.1578,lon:129.0590};return[0,1,2].map(i=>({name:q+(i?' '+(i+1):''),addr:'예시 모드 주소',lat:c.lat+0.02*(i+1),lon:c.lon-0.03*(i+1)}))}
+    if(demo())return this.gpoi(q);
     const r=await fetch(this.base+'/tmap/pois?version=1&count=10&reqCoordType=WGS84GEO&resCoordType=WGS84GEO&searchKeyword='+encodeURIComponent(q),{headers:{appKey:settings.appKey}});
     if(r.status===204)return[];
     if(!r.ok)throw new Error('검색 실패 ('+r.status+')');
@@ -344,11 +351,12 @@ const API={
   },
   async geo(q){
     if(!q)return null;
-    if(demo()){const r=await this.poi(q);return r[0]||null}
+    if(demo()){try{const r=await this.gpoi(q);return r[0]||null}catch(e){return null}}
     try{const r=await fetch(this.base+'/tmap/geo/fullAddrGeo?version=1&addressFlag=F00&coordType=WGS84GEO&fullAddr='+encodeURIComponent(q),{headers:{appKey:settings.appKey}});
       if(r.ok&&r.status!==204){const j=await r.json();const c=j.coordinateInfo&&j.coordinateInfo.coordinate&&j.coordinateInfo.coordinate[0];
         if(c){const lat=+(c.newLat||c.lat),lon=+(c.newLon||c.lon);if(lat&&lon)return{name:q,addr:q,lat,lon}}}}catch(e){}
     try{const r=await this.poi(q);if(r[0])return r[0]}catch(e){}
+    try{const r=await this.gpoi(q);if(r[0])return r[0]}catch(e){}
     return null;
   },
   cache:S.get('legcache',{}),
@@ -753,7 +761,7 @@ function renderSettings(){
   const s=settings;
   $('settings-body').innerHTML=`<div class="lbl" style="margin-top:4px">티맵 앱 키 (SK open API)</div><input class="inp" id="st-key" value="${esc(s.appKey)}" placeholder="비워두면 예시 모드" autocapitalize="off" autocomplete="off">
   <div class="lbl">구글 시트 연결 주소 (캘린더도 이걸로 읽어요)</div><input class="inp" id="st-sync" value="${esc(s.syncUrl)}" placeholder="https://script.google.com/..." autocapitalize="off" autocomplete="off">
-  <div class="lbl">집 (기본 출발지)</div><div class="card row"><span style="flex:1">${s.home?esc(s.home.name):'<span class="muted">정해주세요</span>'}</span><button class="btn sm" onclick="pickPlace('home',pl=>{settings.home=pl;S.set('settings',settings);renderSettings()})">${s.home?'변경':'검색'}</button></div>
+  <div class="lbl">집 (기본 출발지)</div><div class="card row"><span style="flex:1">${s.home?esc(s.home.name):'<span class="muted">정해주세요</span>'}</span><button class="btn sm" onclick="pickPlace('home',pl=>{settings.home=pl;settings.homeFixed=1;S.set('settings',settings);renderSettings()})">${s.home?'변경':'검색'}</button></div>
   <div class="row"><div style="flex:1"><div class="lbl">운전하는 사람 (픽업에서 빠짐)</div><input class="inp" id="st-me" value="${esc(s.me)}"></div><div style="flex:1"><div class="lbl">공연 몇 분 전 도착</div><input class="inp" id="st-early" type="number" value="${s.early}"></div></div>
   <div class="row"><div style="flex:1"><div class="lbl">한 명 태울 때 여유 (분)</div><input class="inp" id="st-stop" type="number" value="${s.stopMin}"></div><div style="flex:1"><div class="lbl">따로 오기 추천 기준 (분)</div><input class="inp" id="st-detour" type="number" value="${s.detourMin}"></div></div>
   <div class="muted" style="margin-top:6px">따로 오기 기준: 그 사람을 태우러 가면 운전이 이만큼 이상 늘어나면 "따로 오는 게 낫다"고 알려줘요.</div>
@@ -1014,7 +1022,7 @@ const Sync={
       const byName={};
       for(const r of j.members){
         let lat=+r.lat,lon=+r.lon;
-        if(!(lat&&lon)&&r.addr&&!demo()){const g=await API.geo(r.addr);if(g){lat=g.lat;lon=g.lon;this.post({action:'memberGeo',row:r.row,lat,lon})}}
+        if(!(lat&&lon)&&r.addr){const g=await API.geo(r.addr);if(g){lat=g.lat;lon=g.lon;this.post({action:'memberGeo',row:r.row,lat,lon})}}
         const p=byName[r.name]||(byName[r.name]={id:'m:'+r.name,name:r.name,phone:r.phone||'',spots:[],fromSheet:true});
         if(r.phone&&!p.phone)p.phone=r.phone;
         if(lat&&lon){const sp={label:r.label||(p.spots.length?'':'집'),name:r.addr||r.label,addr:r.addr||'',lat,lon,memo:r.memo||'',row:r.row};r.def==='Y'?p.spots.unshift(sp):p.spots.push(sp)}
@@ -1023,6 +1031,13 @@ const Sync={
       const missing=Object.values(byName).filter(p=>!p.spots.length).map(p=>p.name);
       const names=new Set(sheetPeople.map(p=>p.name));
       people=sheetPeople.concat(people.filter(p=>!p.fromSheet&&!names.has(p.name)));S.set('people',people);
+      // 출발지가 비었거나 예시 좌표면 → 시트의 내 집 주소로 (한 번만, 직접 바꾼 건 그대로)
+      const me=byName[settings.me],mh=me&&me.spots[0];
+      if(mh&&!settings.homeFixed&&(!settings.home||settings.home.addr==='예시 모드 주소'||km(settings.home,mh)>0.15)){
+        const old=settings.home;settings.home={name:'집',addr:mh.addr,lat:mh.lat,lon:mh.lon};settings.homeFixed=1;S.set('settings',settings);
+        Diag.send(`출발지 교체: ${old?(old.name+' / '+(old.addr||'')+' / '+(+old.lat).toFixed(4)+','+(+old.lon).toFixed(4)):'없음'} → ${mh.addr}`);
+        setTimeout(()=>toast('출발지를 내 집 주소로 맞췄어요: '+mh.addr,3500),500);
+      }else if(mh&&!settings.homeFixed){settings.homeFixed=1;S.set('settings',settings)}
       this.st.last=new Date().toISOString();
       this.st.msg=`멤버 ${sheetPeople.length}명 불러옴`+(missing.length?` · 주소 못 찾은 사람: ${missing.join(', ')}`:'');
     }catch(e){this.st.msg='시트 연결 실패: '+e.message}
@@ -1054,6 +1069,7 @@ const Sync={
   history.replaceState(null,'',location.pathname);setTimeout(()=>toast('설정을 넣었어요'+(j.home?' · 출발지: '+j.home.name:'')),300)}}catch(e){console.error(e)}})();
 S.set('drafts',null);
 initMap();go('home');Sync.run();
+try{if(S.get('diagv','')!==APPV&&syncTok()){S.set('diagv',APPV);const h=settings.home;Diag.send(`시작 · 티맵키 ${settings.appKey?'있음':'없음'} · 출발지 ${h?(h.name+' / '+(h.addr||'')+' / '+(+h.lat).toFixed(4)+','+(+h.lon).toFixed(4)):'없음'}`)}}catch(e){}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cur==='home'){Cal.load(calY,calM);if(Sync.ok()&&Date.now()-new Date(Sync.st.last||0)>5*60e3)Sync.run()}});
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
